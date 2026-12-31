@@ -3,14 +3,28 @@ import json
 import os
 from pathlib import Path
 import sys
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
 def rpc(path, data):
     request = Request(os.environ['SECURITY_TOOL_URL'] + path, data=json.dumps(data).encode(),
                       headers={'Authorization': 'Bearer ' + os.environ['SECURITY_TOOL_TOKEN'], 'Content-Type': 'application/json'})
-    with urlopen(request, timeout=60) as response:
-        return json.load(response)
+    try:
+        with urlopen(request, timeout=60) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        body = exc.read().decode('utf-8', 'replace')
+        try:
+            parsed = json.loads(body)
+        except ValueError:
+            parsed = {'error': {'code': 'BRIDGE_ERROR', 'reason': body or str(exc),
+                                'fix': 'Retry the tool call; the bridge returned a non-JSON error.',
+                                'remaining_budget': {}}}
+        if isinstance(parsed, dict):
+            return parsed
+        return {'error': {'code': 'BRIDGE_ERROR', 'reason': body or str(exc),
+                          'fix': 'Retry the tool call.', 'remaining_budget': {}}}
 
 
 def main():
@@ -34,7 +48,8 @@ def main():
     for descriptor in descriptors:
         name = descriptor['name']
         def handler(args, _name=name, **kwargs):
-            return json.dumps(rpc('/call', {'name': _name, 'arguments': args}))
+            result = rpc('/call', {'name': _name, 'arguments': args})
+            return json.dumps(result)
         registry.register(name=name, toolset='security_runtime',
                           schema={'name': name, 'description': descriptor['description'], 'parameters': descriptor['schema']},
                           handler=handler)

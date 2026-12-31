@@ -4,7 +4,8 @@ import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import contextmanager
-from security_agent.core.contracts import validate
+from security_agent.core.contracts import ContractError, validate
+from security_agent.core.tool_runtime import tool_error
 
 
 @contextmanager
@@ -28,17 +29,33 @@ def tool_bridge(descriptors):
                 request = json.loads(self.rfile.read(size))
                 if self.path == '/list':
                     response = [{'name': t.name, 'description': t.description, 'schema': t.schema} for t in tools.values()]
+                    status = 200
                 elif self.path == '/call':
-                    tool = tools[request['name']]
-                    validate(request['arguments'], tool.schema)
-                    with mutex:
-                        response = tool.execute(request['arguments'])
+                    name = request.get('name')
+                    arguments = request.get('arguments', {})
+                    tool = tools.get(name)
+                    if tool is None:
+                        response = tool_error('UNKNOWN_TOOL', f'unknown tool: {name}',
+                                              'Call only the tools listed for this session.')
+                    else:
+                        try:
+                            validate(arguments, tool.schema)
+                        except ContractError as exc:
+                            response = tool_error('INVALID_ARGUMENTS', str(exc),
+                                                  'Resubmit arguments that match the tool schema exactly.')
+                        else:
+                            with mutex:
+                                response = tool.execute(arguments)
+                    # Tool and schema failures stay in the JSON body so MCP/Hermes can
+                    # surface them to the model instead of dropping an HTTP error page.
+                    status = 200
                 else:
                     raise ValueError('unknown endpoint')
                 data = json.dumps(response, ensure_ascii=True).encode()
-                self.send_response(200)
+                self.send_response(status)
             except Exception as exc:
-                data = json.dumps({'error': f'{type(exc).__name__}: {exc}'}).encode()
+                data = json.dumps(tool_error('BRIDGE_ERROR', f'{type(exc).__name__}: {exc}',
+                                             'Retry the tool call with a valid JSON body.')).encode()
                 self.send_response(400)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(data))); self.end_headers()

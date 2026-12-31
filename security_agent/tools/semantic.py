@@ -126,6 +126,18 @@ class SemanticQueries:
         atomic_json(directory / 'result.json', result)
         delivered = self.access._record(operation, request, result)
         if 'error' in delivered:
-            result = {**result, 'status': 'error', 'facts': [], 'dependencies': [], 'errors': [delivered['error']]}
+            reason = delivered['error']
+            if isinstance(reason, dict):
+                reason = reason.get('reason', reason)
+            result = {**result, 'status': 'error', 'facts': [], 'dependencies': [], 'errors': [reason]}
+        elif delivered.get('truncated'):
+            result = {**result, **{k: delivered[k] for k in delivered if k in (
+                'facts', 'truncated', 'continuation', 'instruction', 'budget_warning', 'remaining_budget')}}
+            result['coverage'] = {**result.get('coverage', {}), 'truncated': True}
+            result.setdefault('errors', [])
+            if 'truncated' not in result['errors']:
+                result['errors'] = list(result['errors']) + ['truncated']
+        else:
+            result = {**result, **{k: delivered[k] for k in ('budget_warning', 'remaining_budget') if k in delivered}}
         atomic_json(directory / 'delivered.json', result)
         return result

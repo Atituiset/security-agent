@@ -17,10 +17,11 @@ from security_agent.core import runtime
 from security_agent.core.skills import load_rule
 from . import stages
 
-POLICY_VERSION = "cwe476-v7-runtime"
+POLICY_VERSION = "cwe476-v8-runtime"
 # Read-only verification (benchmark scoring) may trust earlier versions whose
 # semantics the current code still reproduces; resume/run always requires current.
-SCORING_POLICIES = ("cwe476-v6-runtime", POLICY_VERSION)
+SCORING_POLICIES = ("cwe476-v6-runtime", "cwe476-v7-runtime", POLICY_VERSION)
+UNCORRECTABLE_CONTRACT = ("hypothesis count exceeds",)
 PREPARE_ACTIONS = ("snapshot", "scope", "index", "handoff")
 
 
@@ -200,10 +201,39 @@ def guard(root, state, policies=(POLICY_VERSION,)):
         raise ValueError('checkpoint findings differ from verified Judge decisions')
 
 
-def invoke(root, state, unit, role, payload, executor, query_factory=None):
+def correctable_contract(exc):
+    text = str(exc)
+    return not any(marker in text for marker in UNCORRECTABLE_CONTRACT)
+
+
+def correction_packet(payload, error, previous=None):
+    packet = dict(payload)
+    packet["correction"] = {
+        "error": str(error),
+        "instruction": ("The previous output failed a contract check. Fix only the reported "
+                        "problem and resubmit. Evidence gates are unchanged: quotes still come "
+                        "from the frozen snapshot, and CONFIRMED still needs origin, sink and path."),
+    }
+    if previous is not None:
+        packet["correction"]["previous_output"] = previous
+    return packet
+
+
+def lean_followup_assessment(unit):
+    active = {r["scenario_id"] for r in unit["follow_up"]}
+    prior = unit["assessment"]
+    scenarios = [s for s in prior["scenarios"] if s["id"] in active]
+    evidence_ids = {eid for s in scenarios for eid in s["evidence_ids"]}
+    unresolved = list(dict.fromkeys(item for s in scenarios for item in s.get("unresolved", [])))
+    return {"scenarios": scenarios,
+            "evidence": [e for e in prior["evidence"] if e["id"] in evidence_ids],
+            "unresolved": unresolved}
+
+
+def invoke(root, state, unit, role, payload, executor, query_factory=None, action_suffix=""):
     config = state['config']
     guard(root, state)
-    action_id = f"{unit['id']}-R{unit['round']}-{role}"
+    action_id = f"{unit['id']}-R{unit['round']}-{role}{action_suffix}"
     input_hash = runtime.fingerprint(payload)
     action = state['actions'].get(action_id)
     if action and action['input_hash'] != input_hash:
@@ -372,6 +402,87 @@ def take_assessment(root, state, unit, output, aid):
     save(root, state)
 
 
+def _last_attempt(state, unit, role, suffix=""):
+    action_id = f"{unit['id']}-R{unit['round']}-{role}{suffix}"
+    prior = [a for a in state["attempts"] if a.get("action_id") == action_id]
+    return prior[-1] if prior else None
+
+
+def _contract_failure(attempt):
+    return (attempt and attempt.get("execution") == "FAILED"
+            and str(attempt.get("detail", "")).startswith("contract rejected:"))
+
+
+def _correction_key(unit, role):
+    return f"{unit['round']}:{role}"
+
+
+def _correction_used(unit, role):
+    return _correction_key(unit, role) in unit.get("corrections", {})
+
+
+def _correction_record(unit, role):
+    return unit.get("corrections", {}).get(_correction_key(unit, role), {})
+
+
+def _begin_correction(root, state, unit, role, error, previous=None):
+    unit.setdefault("corrections", {})[_correction_key(unit, role)] = {
+        "error": str(error),
+        "previous": previous,
+    }
+    save(root, state)
+
+
+def _correct_role(root, state, unit, role, payload, executor, query_factory, previous=None):
+    attempt = _last_attempt(state, unit, role)
+    if _correction_used(unit, role) or not _contract_failure(attempt):
+        return None
+    error = attempt["detail"]
+    if not correctable_contract(error):
+        return None
+    previous = previous if previous is not None else _previous_output(root, attempt)
+    _begin_correction(root, state, unit, role, error, previous)
+    return invoke(root, state, unit, role, correction_packet(payload, error, previous),
+                  executor, query_factory, action_suffix="-correct")
+
+
+def _previous_output(root, attempt):
+    path = root / "attempts" / attempt["id"] / "response.json"
+    return read_json(path) if path.exists() else None
+
+
+def _investigate(root, state, unit, payload, executor, query_factory):
+    if _correction_used(unit, "investigator"):
+        record = _correction_record(unit, "investigator")
+        result = invoke(root, state, unit, "investigator",
+                        correction_packet(payload, record.get("error", "contract rejected"),
+                                          record.get("previous")),
+                        executor, query_factory, action_suffix="-correct")
+        if result is None:
+            return None
+        take_assessment(root, state, unit, *result)
+        return result
+    result = invoke(root, state, unit, "investigator", payload, executor, query_factory)
+    if result is None:
+        result = _correct_role(root, state, unit, "investigator", payload, executor, query_factory)
+        if result is None:
+            return None
+    try:
+        take_assessment(root, state, unit, *result)
+        return result
+    except ContractError as exc:
+        if _correction_used(unit, "investigator") or not correctable_contract(exc):
+            raise
+        _begin_correction(root, state, unit, "investigator", exc, result[0])
+        corrected = invoke(root, state, unit, "investigator",
+                           correction_packet(payload, exc, result[0]),
+                           executor, query_factory, action_suffix="-correct")
+        if corrected is None:
+            return None
+        take_assessment(root, state, unit, *corrected)
+        return corrected
+
+
 def advance(root, state, unit, sources, executor, query_factory):
     if unit['phase'] == 'investigator':
         if len(scoped_source(sources[unit['file']], unit.get('function'))[0].encode()) > state['config']['max_context_bytes']:
@@ -381,24 +492,45 @@ def advance(root, state, unit, sources, executor, query_factory):
                    'function_scope': unit.get('function'), 'sources': sources, 'commit': state['baseline']['head']}
         if unit['round'] > 1:
             active = {r['scenario_id'] for r in unit['follow_up']}
-            payload.update(follow_up=unit['follow_up'], prior_assessment=unit['assessment'],
+            payload.update(follow_up=unit['follow_up'], prior_assessment=lean_followup_assessment(unit),
                            query_history=query_history(root, state, unit))
             payload['candidates'] = [{'id': s['id'], 'start': s['sink_line'], 'end': s['sink_line']}
                                      for s in unit['assessment']['scenarios'] if s['id'] in active]
-        result = invoke(root, state, unit, 'investigator', payload, executor, query_factory)
+        result = _investigate(root, state, unit, payload, executor, query_factory)
         if result is None:
             return
-        take_assessment(root, state, unit, *result)
         if unit['phase'] != 'judge':
             return
     turn = unit['rounds'][-1]
     assessment = read_json(root / turn['assessment_artifact']['path'])
     packet = judge_payload(unit, assessment, sources)
     packet['evidence_version'] = turn['number']
-    result = invoke(root, state, unit, 'judge', packet, executor)
-    if result is None:
-        return
-    decisions, _ = decide(unit, assessment, result[0])
+    if _correction_used(unit, 'judge'):
+        record = _correction_record(unit, 'judge')
+        result = invoke(root, state, unit, 'judge',
+                        correction_packet(packet, record.get('error', 'contract rejected'),
+                                          record.get('previous')),
+                        executor, action_suffix='-correct')
+        if result is None:
+            return
+        decisions, _ = decide(unit, assessment, result[0])
+    else:
+        result = invoke(root, state, unit, 'judge', packet, executor)
+        if result is None:
+            result = _correct_role(root, state, unit, 'judge', packet, executor, None)
+            if result is None:
+                return
+        try:
+            decisions, _ = decide(unit, assessment, result[0])
+        except ContractError as exc:
+            if _correction_used(unit, 'judge') or not correctable_contract(exc):
+                raise
+            _begin_correction(root, state, unit, 'judge', exc, result[0])
+            result = invoke(root, state, unit, 'judge', correction_packet(packet, exc, result[0]),
+                            executor, action_suffix='-correct')
+            if result is None:
+                return
+            decisions, _ = decide(unit, assessment, result[0])
     requests, rejected = runtime.followups(decisions, sources)
     turn["rejected_follow_up"] = rejected
     unit.setdefault("rejected_follow_up", []).extend(rejected)

@@ -1,15 +1,17 @@
 """Read commits through Git plumbing; never check out or execute target code."""
 import subprocess
-import os
 from pathlib import Path
 from security_agent.core.storage import digest, seal
+from security_agent.process_env import allowlisted_env, sandbox_command
 
 EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inc"}
 
 
 def git(repo, *args):
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30,
-                            env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
+    result = subprocess.run(sandbox_command(["git", "-C", str(repo), *args]), capture_output=True, timeout=30,
+                            env=allowlisted_env({"GIT_NO_REPLACE_OBJECTS": "1",
+                                                 "GIT_CONFIG_NOSYSTEM": "1",
+                                                 "GIT_TERMINAL_PROMPT": "0"}))
     if result.returncode:
         raise ValueError(result.stderr.decode("utf-8", "replace").strip())
     return result.stdout

@@ -182,7 +182,7 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("int *ptr = 0;", page)
         self.assertIn("if (*ptr &lt; 1)", page)
         self.assertIn("origin", page)
-        self.assertIn("cwe476-v7-runtime", page)
+        self.assertIn("cwe476-v8-runtime", page)
         self.assertIn("coverage", page)
         self.assertIn("A00001", page)
 
@@ -198,10 +198,11 @@ class ReviewTests(unittest.TestCase):
         self.setup_run()
         forged = investigation()
         forged["scenarios"][0]["references"][0]["quote"] = "invented code"
-        state = self.run_review(forged)
+        state = self.run_review(forged, forged)
         self.assertEqual(state["execution"], "FAILED")
         self.assertEqual(state["findings"], [])
-        self.assertEqual(len(state["attempts"]), 1)
+        self.assertEqual(len(state["attempts"]), 2)
+        self.assertIn("correction", FakeClient.payloads[1])
 
     def test_judge_fabricated_reference_fails_closed(self):
         self.setup_run()
@@ -209,7 +210,7 @@ class ReviewTests(unittest.TestCase):
             result = judgment(p)
             result["decisions"][0]["evidence_ids"] = ["imaginary"]
             return result
-        state = self.run_review(investigation(), forged)
+        state = self.run_review(investigation(), forged, forged)
         self.assertEqual(state["execution"], "FAILED")
         self.assertEqual(state["findings"], [])
 
@@ -217,13 +218,13 @@ class ReviewTests(unittest.TestCase):
         self.setup_run()
         output = investigation()
         output["scenarios"][0]["references"] = output["scenarios"][0]["references"][1:]
-        state = self.run_review(output, judgment)
+        state = self.run_review(output, judgment, judgment)
         self.assertEqual(state["execution"], "FAILED")
         self.assertEqual(state["findings"], [])
 
     def test_unresolved_cannot_be_confirmed(self):
         self.setup_run()
-        state = self.run_review(investigation(unresolved=["pointer origin unknown"]), judgment)
+        state = self.run_review(investigation(unresolved=["pointer origin unknown"]), judgment, judgment)
         self.assertEqual(state["execution"], "FAILED")
         self.assertEqual(state["findings"], [])
 
@@ -380,13 +381,13 @@ class ReviewTests(unittest.TestCase):
 
     def test_judge_omission_is_failure(self):
         self.setup_run()
-        state = self.run_review(investigation(), {"decisions": []})
+        state = self.run_review(investigation(), {"decisions": []}, {"decisions": []})
         self.assertEqual(state["execution"], "FAILED")
         self.assertEqual(state["findings"], [])
 
     def test_invalid_sdk_schema_is_preserved_as_failure(self):
         self.setup_run()
-        state = self.run_review({"unexpected": "response"})
+        state = self.run_review({"unexpected": "response"}, {"unexpected": "response"})
         self.assertEqual(state["execution"], "FAILED")
         self.assertIn("unexpected", (self.output / "attempts/A00001/messages.jsonl").read_text())
 
@@ -450,7 +451,7 @@ class ReviewTests(unittest.TestCase):
         output = investigation()
         output["scenarios"][0]["references"][1]["start"] = 2
         output["scenarios"][0]["references"][1]["end"] = 2
-        state = self.run_review(output, judgment)
+        state = self.run_review(output, judgment, judgment)
         self.assertEqual(state["execution"], "FAILED")
         self.assertIn("primary sink", state["investigations"][0]["detail"])
 

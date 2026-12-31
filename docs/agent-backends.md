@@ -53,9 +53,12 @@ Hermes 使用本机已安装解释器与源代码，创建临时 HERMES_HOME，�
 从本机 ~/.hermes/.env 只读取所选 provider 的已知 API key；不复制全部用户配置/密钥。
 默认 provider 为 deepseek，也提供显式 --hermes-provider。自定义/OAuth profile 尚未完整适配。
 
-Bridge 绑定 127.0.0.1，使用每次行动随机 Bearer token，校验工具名和参数，串行保护预算状态。
+Bridge 绑定 127.0.0.1，使用每次行动随机 Bearer token，串行保护预算状态。
+Claude SDK、OpenCode MCP stdio 与 Hermes worker 的每次工具调用都进入同一 Core 包装：校验参数、拒绝 Judge 取证、把失败收成 `{error: {code, reason, fix, remaining_budget}}`。
+桥接层对工具/参数错误返回 HTTP 200 和上述 JSON，避免 MCP/Hermes 丢掉错误正文；鉴权失败仍是 403。
 它是同机传输，不是远程 Runtime。Token 不写入 request 审计产物；原始输出仍应按源码证据保护。
 这不是操作系统沙箱；保证来自工具白名单、宿主隔离配置和 Core 校验，不能假设防御被篡改的宿主二进制。
+Git 与 CodeGraph 子进程只继承 `process_env.TOOL_ENV_ALLOWLIST` 中的变量。`sandbox_command` 是后续只读挂载/禁网包装的扩展点，当前仍直接执行。
 
 ## 使用
 

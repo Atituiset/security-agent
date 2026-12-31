@@ -149,7 +149,7 @@ class RuntimeTests(unittest.TestCase):
             value = judge(t, 'CONFIRMED')
             value['decisions'][0]['evidence_ids'] = old_ids
             return value
-        state = run(self.out, Executor(assessment(), first, assessment(True), stale))
+        state = run(self.out, Executor(assessment(), first, assessment(True), stale, stale))
         self.assertEqual(state['execution'], 'FAILED')
         self.assertFalse(state['findings'])
 
@@ -168,7 +168,7 @@ class RuntimeTests(unittest.TestCase):
     def test_followup_cannot_drop_or_move_hypothesis(self):
         self.prepare()
         changed = assessment(True); changed['scenarios'][0]['sink_line'] = 3
-        state = run(self.out, Executor(assessment(), judge, changed))
+        state = run(self.out, Executor(assessment(), judge, changed, changed))
         self.assertEqual(state['execution'], 'FAILED')
         self.assertIn('sink identity', state['investigations'][0]['detail'])
 
@@ -214,7 +214,9 @@ class RuntimeTests(unittest.TestCase):
         first = tool.execute({'symbol': 'f', 'purpose': 'locate body'})
         second = tool.execute({'symbol': 'f', 'purpose': 'same body, different wording'})
         self.assertEqual(calls, ['find_definition'])
-        self.assertEqual(first['facts'], second['facts'])
+        self.assertTrue(first['facts'])
+        self.assertTrue(second['already_provided'])
+        self.assertEqual(second['fact_count'], len(first['facts']))
         self.assertIn('reused_from', second)
         self.assertEqual(access.calls, 2)
 
