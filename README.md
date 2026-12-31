@@ -41,7 +41,7 @@ Git diff 是另一个输入入口。职责划分见 [Core / Infra 设计](docs/c
 | `tools/` | 取证工具：CodeGraph 调用图、Tree-sitter AST、冻结源码搜索，七类查询契约 |
 | `infra/` | 执行后端适配器：Claude Agent SDK / OpenCode / Hermes，可互换 |
 | `validation/` | 评估设施：基准评分、拓扑审核器、基线宿主、故障注入、trace/eval |
-| `skills/cwe476/` | 版本化规则包（当前 1.1.3）：Investigator/Judge 提示词与证据契约 |
+| `skills/cwe476/` | 版本化规则包（当前 1.1.4）：Investigator/Judge 提示词与证据契约 |
 
 关键机制：证据引用必须是冻结快照里真实存在的字节且行号匹配才予接纳；
 CONFIRMED 需要 origin/sink/path 三类证据齐全；模型调用先落盘再记账，中断恢复不重复付费；
@@ -120,7 +120,9 @@ provider 的美元用量若未准确上报，SDK 费用数字不能视为该供�
 每次 SDK 调用前预留一次额度；超时/中断/崩溃不退还额度。恢复只重试未完成角色，
 已完成的调查对象不重跑；已保存的完整 SDK 响应优先重放归一化，不重复付费调用。`--max-calls × --call-usd` 是保守预留总额；SDK 实际费用另存。
 Investigator 默认最多 12 次只读工具调用、14 个 SDK turns；Judge 最多 4 turns。
-目标源码与工具响应默认累计上限 120000 字节（`--max-context-bytes`），超限保持 UNKNOWN。
+目标源码与工具响应默认累计上限 120000 字节（`--max-context-bytes`）。单次工具响应放不进剩余预算时返回截断结果和 continuation 标记，不因此作废整个 attempt；调用次数或剩余字节连截断标记都放不下时，仍记 BUDGET_EXHAUSTED 并保持 UNKNOWN。接近预算（约 75%）时工具结果带 budget_warning。
+三个执行后端的工具调用都经 Core 校验参数与角色；错误以 code/reason/fix/remaining_budget 返回给模型。Judge 不能调用取证工具。
+最终评估若因可修正的契约错误失败，同一预算内最多再给一次修正机会，修正结果仍走原有证据门禁。
 本地快照另有 10 MB 上限（`--max-snapshot-bytes`），快照内容不会自动全部发送给模型。
 美元限制交给 SDK，不是供应商账单硬上限；没有宣称精确 token 限额。
 
@@ -134,7 +136,7 @@ Investigator 默认最多 12 次只读工具调用、14 个 SDK turns；Judge �
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
-# 或用 pytest（138 项；设 CODEGRAPH_CLI 后包含真实 CodeGraph 集成，0 跳过）：
+# 或用 pytest（147 项；设 CODEGRAPH_CLI 后包含真实 CodeGraph 集成，0 跳过）：
 CODEGRAPH_CLI=~/Projects/codegraph/dist/bin/codegraph.js .venv/bin/python -m pytest tests/ -q
 # 实际模型 smoke，最多两次每次 $0.25 的 SDK 调用：
 .venv/bin/python examples/smoke.py /tmp/security-agent-smoke

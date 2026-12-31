@@ -36,6 +36,18 @@ class SourceToolTests(unittest.TestCase):
         record = json.loads(self.journal.read_text())
         self.assertEqual(record["response"], result)
 
+    def test_oversized_response_is_truncated_without_exhausting(self):
+        source = "\n".join(f"int v{i} = {i};" for i in range(80))
+        sources = {"a.cpp": "int target;\n", "big.cpp": source}
+        access = SourceAccess(sources, "a.cpp", 5, 900, self.journal)
+        result = access.read("big.cpp")
+        self.assertTrue(result.get("truncated"))
+        self.assertIn("source", result)
+        self.assertIn("continuation", result)
+        self.assertLess(result["end"], result["total_lines"])
+        self.assertFalse(access.exhausted)
+        self.assertGreater(access.max_bytes - access.bytes, 0)
+
     def test_search_truncation_is_explicit(self):
         sources = {"a.cpp": "needle\n" * 150}
         access = SourceAccess(sources, "a.cpp", 2, 50000, self.journal)

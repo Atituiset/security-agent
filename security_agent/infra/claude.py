@@ -9,6 +9,7 @@ import tempfile
 from security_agent.core.contracts import Execution
 from security_agent.core.executor import AgentResult
 from security_agent.core.storage import atomic_json
+from security_agent.core.tool_runtime import is_tool_error
 
 # Only provider connection/model settings are imported, never hooks/plugins/permissions.
 PROVIDER_ENV_KEYS = frozenset({
@@ -64,7 +65,10 @@ class ClaudeExecutor:
                 def bind(tool_descriptor):
                     async def call(args):
                         result = tool_descriptor.execute(args)
-                        return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
+                        payload = {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
+                        if is_tool_error(result):
+                            payload["is_error"] = True
+                        return payload
                     return call
                 sdk_tools.append(tool(descriptor.name, descriptor.description, descriptor.schema)(bind(descriptor)))
             mcp_servers = {"security": create_sdk_mcp_server(name="security", tools=sdk_tools)}

@@ -44,7 +44,7 @@
 - 预算：Run/Investigation/Action 三层；预留不退还；未知费用不计免费。
 - 失效：基线移动、规则变化、产物篡改、评估源不匹配均使 run STALE 或拒绝评分。
 - 协议：v6/v7 双版本评分白名单，恢复执行只认当前版本。
-- 测试 138 项（含 CodeGraph 真实集成），覆盖上述路径；故障注入成对实验见 validation.md。
+- 测试 147 项（含 CodeGraph 真实集成），覆盖上述路径；故障注入成对实验见 validation.md。
 
 ## 安全性
 

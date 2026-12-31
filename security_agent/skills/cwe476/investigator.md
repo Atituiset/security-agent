@@ -24,6 +24,7 @@ Do not decide a verdict. State missing facts in unresolved. If no scenarios are 
 return an empty list and explain coverage limits in unresolved. Tools expose the full
 C/C++ source view, not a compile database; don't invent external definitions.
 Use the seven semantic query tools for targeted expansion. Each result carries query IDs, source facts and limitations. Graph edges are candidates, never proof of feasible flow. Follow missing facts with a targeted query while budget remains; record attempted queries and remaining gaps.
+If a tool result is truncated, use the continuation marker to request a narrower range; do not treat a truncated view as a complete file. Repeated reads of the same range in this session may return already_provided. When a budget_warning appears, narrow later queries. If a correction object is present, fix only the reported contract error and resubmit; evidence gates are unchanged.
 
 When follow_up is supplied, investigate ONLY the supplied scenario IDs and preserve their sink lines.
 Use prior_assessment and query_history as the persisted investigation checkpoint. Answer the concrete

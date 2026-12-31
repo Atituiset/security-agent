@@ -34,10 +34,11 @@ class InfraTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as error:
                 call('wrong', 'fact', {})
             self.assertEqual(error.exception.code, 403)
-            with self.assertRaises(HTTPError):
-                call(env['SECURITY_TOOL_TOKEN'], 'shell', {})
-            with self.assertRaises(HTTPError):
-                call(env['SECURITY_TOOL_TOKEN'], 'fact', {'unexpected': 1})
+            unknown = call(env['SECURITY_TOOL_TOKEN'], 'shell', {})
+            self.assertEqual(unknown['error']['code'], 'UNKNOWN_TOOL')
+            invalid = call(env['SECURITY_TOOL_TOKEN'], 'fact', {'unexpected': 1})
+            self.assertEqual(invalid['error']['code'], 'INVALID_ARGUMENTS')
+            self.assertIn('remaining_budget', invalid['error'])
             self.assertEqual(call(env['SECURITY_TOOL_TOKEN'], 'fact', {}), {'value': 'ok'})
             self.assertEqual(calls, [{}])
 

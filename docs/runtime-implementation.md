@@ -1,6 +1,6 @@
 # 持续调查 Runtime 实施记录
 
-2026-09-27；策略 cwe476-v7-runtime，CWE 包 1.1.3。
+2026-09-27；策略 cwe476-v8-runtime，CWE 包 1.1.4。
 主设计见 [security-agent.md](security-agent.md)，本页区分已实现与后续范围。
 
 ## 已实现
@@ -11,6 +11,10 @@
 - 后续轮次仅更新被请求的假设，保持 ID 与 sink；已确认/排除的其他假设不被丢弃。
 - 没有新增源码证据时不重复裁决，保留原 UNKNOWN，达到无进展上限就结束。
 - 相同事实查询可复用先前完成/partial 的冻结结果，仍计入响应字节和工具次数；错误允许重试。
+  同一模型会话内再次命中时只返回 already_provided 引用，不重发全文；新会话仍提供内容，但可截断。
+- 单次工具响应超过剩余字节预算时返回截断/分页结果和 continuation，不把整个 attempt 标成 BUDGET_EXHAUSTED。
+  调用次数耗尽，或剩余字节连截断标记都无法容纳时，仍停止该 attempt。
+- Investigator/Judge 最终输出若因可修正契约错误被拒绝，同一预算内最多一次修正 attempt，并附上具体校验错误；修正结果仍须通过原接纳门禁。假设数量超过配置上限这类政策错误不进入修正。
 - 轮数、假设数、无进展次数、总调用预算和从创建起计算的总截止时间。
 - 分层预算：Run（--max-calls/--call-usd/--total-timeout）、Investigation
   （--investigation-max-calls/--investigation-max-usd，按预留计，未知费用不记免费）、
@@ -45,7 +49,7 @@
 state.json 包含 actions、各调查 rounds/hypotheses/follow_up；
 attempts/<id>/action.json、response.json、result.json、outcome.json 保存原始响应与执行收据；
 assessments/ 保留每个已尝试轮次的证据。报告是这些记录的投影视图。
-旧 v5 run 因策略/规则变化失效，不在原目录悄悄迁移。
+旧策略 run 因策略/规则变化失效，不在原目录悄悄迁移。评分核验仍可读 v6/v7 产物；恢复执行只认当前 v8。
 
 ## 当前边界
 

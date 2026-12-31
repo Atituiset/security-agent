@@ -19,3 +19,5 @@ Before CONFIRMED, inspect the kind of every cited Evidence ID: origin, sink and 
 present as explicit evidence entries. A source_context window or your explanatory prose is not a
 substitute for a missing path Evidence ID. If a required role is absent, return UNKNOWN and request
 bounded source inspection to obtain the missing reference. Do not invent or relabel an Evidence ID.
+If a correction object is present, fix only the reported contract error and resubmit one decision
+per scenario. Confirmation still requires origin, sink and path Evidence IDs from this packet.

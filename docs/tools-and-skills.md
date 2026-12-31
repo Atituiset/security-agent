@@ -55,7 +55,9 @@ find_callers、find_callees、find_assignments、find_pattern、find_related_sym
 每条 fact 有位置、precision、raw_ref；结果有依赖 SHA-256、工具版本和覆盖限制。
 Evidence 在范围匹配时附上 query_refs；原始源码仍由 Core 再次校验。
 所有查询与 read/search 共用调用次数和返回字节预算，原始结果与实际交付结果分开保存。
-当前不跨查询复用缓存；已完成模型响应仍支持恢复重放，避免误用未验证的查询缓存。
+交付结果若超出剩余字节，会截断 facts/source 并标记 truncated 与 continuation；完整原始结果仍留在 query 目录。
+同一会话内重复查询返回紧凑引用；跨轮新会话仍交付内容。截断或摘要都不能替代冻结快照中的证据原文。
+Git 与 CodeGraph 子进程使用最小环境变量白名单；操作系统级沙箱仍是后续工作，入口为 `sandbox_command`。
 
 ## 基线与运行
 

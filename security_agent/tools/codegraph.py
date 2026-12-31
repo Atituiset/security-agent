@@ -5,14 +5,18 @@ import signal
 from pathlib import Path
 import subprocess
 from security_agent.core.storage import atomic_json, digest, read_json
+from security_agent.process_env import allowlisted_env, sandbox_command
 
 
 def command(args, timeout, output):
     """Persist bytes even for nonzero exits and timeouts; never invoke a shell."""
     with output.with_suffix('.stdout').open('wb') as stdout, output.with_suffix('.stderr').open('wb') as stderr:
         try:
-            proc = subprocess.Popen(args, stdout=stdout, stderr=stderr, start_new_session=True,
-                                    env={**os.environ, 'DO_NOT_TRACK': '1', 'NO_COLOR': '1'})
+            proc = subprocess.Popen(sandbox_command(args), stdout=stdout, stderr=stderr, start_new_session=True,
+                                    env=allowlisted_env({'DO_NOT_TRACK': '1', 'NO_COLOR': '1',
+                                                         'GIT_CONFIG_NOSYSTEM': '1',
+                                                         'GIT_TERMINAL_PROMPT': '0',
+                                                         'GIT_NO_REPLACE_OBJECTS': '1'}))
             try:
                 code = proc.wait(timeout=timeout)
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
